@@ -34,7 +34,6 @@ export function inventory(p,parts,connection=-1){
   const gate=p.connector==='gate',n=p.ports.length
   if(gate){
     row('gate','Rotor',n)
-    row('retainer','Retenedor',n)
     if(n)row('bridge','Pletina',2,'STL','Por unión · 4 tornillos')
   }else{
     const free=p.ports.filter(q=>q.side!==p.ports[connection]?.side)
@@ -42,7 +41,7 @@ export function inventory(p,parts,connection=-1){
     row('plug','Tapón hembra',free.filter(q=>!q.male).length,'STL','Puertas libres')
   }
   const joined=gate&&connection>=0
-  row('screw','Tornillo',4+(gate?2*n:0)+(joined?4:0),'Externo',joined?'Incluye 4 de la unión':'Modelo orientativo')
+  row('screw','Tornillo',4+(joined?4:0),'Externo',joined?'Incluye 4 de la unión':'Modelo orientativo')
   return items
 }
 
@@ -52,7 +51,7 @@ export function assembly(p,parts,{cover=true,spread=0,connection=-1,closures=fal
   const out=[]
   const add=(key,[x,y],z,angle=0,closed=false)=>out.push({key,x,y,z,angle,closed})
   const {height:h}=p
-  const {anchor,bolt,offset,plate,retainer}=gateLayout(p)
+  const {bolt,offset,plate}=gateLayout(p)
   const screwLength=bounds(parts.screw).size[2]-2.2
   const screw=(point,top)=>add('screw',point,top-screwLength+spread)
   add('base',[0,0],0)
@@ -70,15 +69,12 @@ export function assembly(p,parts,{cover=true,spread=0,connection=-1,closures=fal
       continue
     }
     add('gate',gateCenter(p,port),p.floor+spread,angle+(port.closed?90:0),!!port.closed)
-    add('retainer',at(0,0),h+2*spread,angle)
+    if(i!==connection)continue
     for(const x of [-offset,offset]){
-      screw(at(x,anchor),h+retainer+2*spread)
-      if(i===connection){
-        const top=h+retainer+3*spread
-        add('bridge',at(x,p.projection),top-plate,angle)
-        screw(at(x,bolt),top)
-        screw(at(x,2*p.projection-bolt),top)
-      }
+      const top=h+p.frame+3*spread
+      add('bridge',at(x,p.projection),top-plate,angle)
+      screw(at(x,bolt),top)
+      screw(at(x,2*p.projection-bolt),top)
     }
   }
   return out

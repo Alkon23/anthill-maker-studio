@@ -12,7 +12,8 @@ for(const connector of ['dovetail','gate'])
 test(`${connector}: all binary STLs have two opposing triangles at every edge`,()=>{
   const {parts,warnings}=build(lib,{...initial,connector},true)
   assert.deepEqual(warnings,[])
-  assert.equal(Object.keys(parts).length,connector==='gate'?8:7)
+  assert.equal(Object.keys(parts).length,7)
+  assert.ok(!parts.retainer)
   for(const [name,data] of Object.entries(parts)){
     const file=stl(data),count=file.getUint32(80,true)
     assert.ok(count>0)
@@ -99,8 +100,11 @@ test('quarter-turn gate clears the base and frame, opens the passage and blocks 
   try{
     const base=part('base'),frame=keep(part('frame').translate([0,0,p.height]))
     const rotor=part('gate')
-    const center=p.length/2+6.5
-    const keeper=keep(part('retainer').translate([0,50,13]))
+    const center=p.length/2+1
+    const panel=keep(part('panel').translate([0,0,p.height-p.sheet]))
+    const components=frame.decompose()
+    components.forEach(keep)
+    assert.equal(components.length,1)
     // Test the straight inlet through to the chamber entrance, before the tunnel bends.
     const probe=keep(keep(lib.Manifold.cube([4.9,30,4.9],true)).translate([0,50,6.1]))
     assert.ok(keep(base.intersect(probe)).isEmpty())
@@ -108,19 +112,31 @@ test('quarter-turn gate clears the base and frame, opens the passage and blocks 
       const valve=keep(keep(rotor.rotate([0,0,angle])).translate([0,center,p.floor]))
       assert.ok(keep(base.intersect(valve)).volume()<.0001)
       assert.ok(keep(frame.intersect(valve)).volume()<.0001)
-      assert.ok(keep(keeper.intersect(valve)).volume()<.0001)
+      assert.ok(keep(panel.intersect(valve)).isEmpty())
       if(angle===0)assert.ok(keep(valve.intersect(probe)).isEmpty())
       if(angle===90){
         const barrier=keep(keep(lib.Manifold.cube([5,1,5],true)).translate([0,center+4,6.1]))
         assert.ok(keep(barrier.subtract(valve)).isEmpty())
       }
     }
-    const strap=keep(part('bridge').translate([10.5,64.5,14.6]))
-    const screw=keep(keep(lib.Manifold.cylinder(21,1.25,1.25,32)).translate([10.5,61,0]))
-    for(const s of [strap,frame,base,keeper])assert.ok(keep(screw.intersect(s)).isEmpty())
-    const second=keep(keep(part('retainer').rotate([0,0,180])).translate([0,79,13]))
-    for(const s of [frame,keeper,second])assert.ok(keep(strap.intersect(s)).volume()<.0001)
-    assert.ok(keep(keeper.intersect(frame)).isEmpty())
+    const second=keep(frame.translate([0,118,0]))
+    const neighbor=keep(base.translate([0,118,0]))
+    const joined=assembly(p,parts,{connection:0})
+    for(const {x,y,z} of joined.filter(t=>t.key==='bridge')){
+      const strap=keep(part('bridge').translate([x,y,z]))
+      assert.equal(y,59)
+      for(const s of [frame,second,panel])assert.ok(keep(strap.intersect(s)).volume()<.0001)
+      for(const boltY of [55.5,62.5]){
+        const screw=keep(keep(lib.Manifold.cylinder(21,1.25,1.25,32)).translate([x,boltY,0]))
+        for(const s of [strap,frame,base,second,neighbor])assert.ok(keep(screw.intersect(s)).isEmpty())
+      }
+    }
+    // The new plate holes are only 1.82 mm from the former anchor axes.
+    // Probe each axis without touching the 1.3 mm radius plate hole.
+    for(const x of [-10.5,10.5]){
+      const pin=keep(keep(lib.Manifold.cylinder(12,.3,.3,32)).translate([x,53.75,.5]))
+      assert.ok(keep(pin.subtract(base)).isEmpty())
+    }
   }finally{for(const s of solids)s.delete()}
 })
 
@@ -128,7 +144,8 @@ test('rejects oversized gate passages and undersized modules',()=>{
   const p={...initial,connector:'gate'}
   assert.throws(()=>build(lib,{...p,passage:9}),/cerrar/)
   assert.throws(()=>build(lib,{...p,width:35}),/dimensiones/)
-  assert.throws(()=>build(lib,{...p,projection:12}),/saliente/)
+  assert.throws(()=>build(lib,{...p,projection:7.5}),/saliente/)
+  assert.throws(()=>build(lib,{...p,frame:2}),/marco/)
   assert.deepEqual(sheetSize(p),[104,84])
 })
 
@@ -136,25 +153,27 @@ test('external footprint, screws and companion alignment agree on all four sides
   const p={...initial,connector:'gate'}
   const {parts,warnings}=build(lib,p)
   assert.deepEqual(warnings,[])
-  assert.deepEqual(bounds(parts.base).size,[149,129,13])
-  assert.deepEqual(bounds(parts.frame).size,[120,100,3])
-  assert.deepEqual(footprint(p),[149,129])
+  assert.deepEqual(bounds(parts.base).size,[138,118,13])
+  assert.deepEqual(bounds(parts.frame).size,[138,118,3])
+  assert.deepEqual(footprint(p),[138,118])
   const bill=inventory(p,parts)
-  assert.equal(bill.find(t=>t.key==='screw').count,12)
+  assert.equal(bill.find(t=>t.key==='screw').count,4)
   assert.equal(bill.find(t=>t.key==='panel').format,'SVG')
   assert.equal(assembly(p,parts).filter(t=>t.key==='bridge').length,0)
   for(const [i,port] of p.ports.entries()){
     const {project,shift}=companion(p,i)
     const rows=assembly(p,parts,{connection:i})
     assert.equal(rows.filter(t=>t.key==='bridge').length,2)
-    assert.equal(rows.filter(t=>t.key==='screw').length,16)
+    assert.equal(rows.filter(t=>t.key==='screw').length,8)
+    assert.equal(inventory(p,parts,i).find(t=>t.key==='screw').count,8)
+    assert.equal(Math.abs(shift[port.side%2?0:1])-(port.side%2?p.width:p.length),18)
     const c=gateCenter(p,port)
     const other=gateCenter(project,project.ports[0])
     assert.equal(Math.hypot(...other.map((n,k)=>n+shift[k]-c[k])),16)
     const single={...p,ports:[port]}
     assert.deepEqual(bounds(build(lib,single).parts.base).size.slice(0,2),footprint(single))
   }
-  assert.match(build(lib,{...p,bed:140}).warnings.join(),/volumen/)
+  assert.match(build(lib,{...p,bed:135}).warnings.join(),/volumen/)
 })
 
 test('bill of materials distinguishes free doors, connected doors and external hardware',()=>{

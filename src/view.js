@@ -153,7 +153,7 @@ export function viewport(host){
       const geo=geometry(source[key]).toNonIndexed()
       geo.computeVertexNormals()
       const pos=geo.attributes.position,colors=[]
-      const palette={gate:closed?0xc45636:0x338672,frame:0xd29b50,retainer:0xe1a558,
+      const palette={gate:closed?0xc45636:0x338672,frame:0xd29b50,
         screw:0xadb4bf,bridge:0x447fc4,panel:clear?0x85c7dc:0xf4bf73}
       for(let i=0;i<pos.count;i++){
         const height=pos.getZ(i)

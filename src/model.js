@@ -1,10 +1,11 @@
 export const fitDefaults={
   connector:'dovetail',rotor:12,radial:.2,axial:.25,grip:5,
-  border:8,projection:14.5,housing:32,corner:4
+  border:8,projection:9,housing:30,corner:3
 }
 export const samples=[.1,.15,.2,.25,.3]
 export const initial = {
   ...fitDefaults,
+  integratedFrame:true,
   name:'Hormiguero 01', width:120, length:100, height:13, floor:2, wall:3.2,
   radius:6, sheet:2, frame:3, hole:2.6, cover:'Clear', nozzle:0.4,
   bed:256, minimum:1.6, neck:14, depth:5, angle:16, gap:0.2,
@@ -27,8 +28,8 @@ export function atPort(p,port,u,v){
   return [[x+u,y+v],[x+v,y-u],[x-u,y-v],[x-v,y+u]][port.side]
 }
 export function gateLayout(p){
-  return {axis:p.projection-p.rotor/2-2,offset:p.rotor/2+4.5,anchor:3.75,
-    bolt:p.projection-3.5,plate:1.6,retainer:3.2}
+  return {axis:p.projection-p.rotor/2-2,offset:p.rotor/2+4,
+    bolt:p.projection-3.5,plate:1.6}
 }
 export function gateCenter(p,port){
   return atPort(p,port,0,gateLayout(p).axis)
@@ -74,12 +75,15 @@ export function build(lib,p,extras=false){
     const [sw,sl]=sheetSize(p), z=h-p.sheet, aw=sw-2*p.wall, al=sl-2*p.wall
     const a=width/2, b=gate?p.housing/2:a+d*Math.tan(p.angle*Math.PI/180)
     const tolerance=gate?p.radial:g
-    const layout=gateLayout(p)
-    const {axis,offset:lug,anchor,bolt,plate,retainer}=layout
+    const {offset:lug,bolt,plate}=gateLayout(p)
     if(gate&&p.ports.length){
-      if(axis<a+p.radial+.1-1e-6||d<14)
-        throw Error(`Aumenta el saliente a ${Math.max(14,width+2.1+p.radial).toFixed(2)} mm o más para alojar el rotor.`)
-      if(b<lug+5||p.corner>b-lug-.5||p.corner*2>=d-.3)
+      // The well can extend into the border, leaving a wall before the sheet recess.
+      const minDepth=Math.max(7.5,width+2+p.radial+g+p.minimum-p.border)
+      if(d<minDepth-1e-6)
+        throw Error(`Aumenta el saliente a ${Math.ceil(minDepth*100)/100} mm o más para mantener el rotor separado de la tapa.`)
+      if(p.frame<plate+1.2-1e-6)
+        throw Error('Aumenta el grosor del marco a 2,8 mm o más para alojar las pletinas.')
+      if(b<lug+5||p.corner>b-lug-.5||p.corner*2>=d+.5)
         throw Error('Aumenta el ancho del conector o reduce el radio de sus esquinas.')
       if(p.hole>3.2)throw Error('Usa un orificio guía de hasta 3,2 mm para las pletinas.')
     }
@@ -114,7 +118,7 @@ export function build(lib,p,extras=false){
     }
     const housing=gate&&p.ports.length?tab(-.5):null
     let outline=body
-    const bores=[],paths=[],targets=[]
+    const bores=[],paths=[],targets=[],stemHoles=[],pockets=[]
     for(const [i,q] of p.ports.entries()){
       const length=q.side%2?l:w
       if(Math.min(q.pos,100-q.pos)*length/100<b+(gate?p.radius:tolerance+Math.max(9,p.radius)) ||
@@ -126,8 +130,10 @@ export function build(lib,p,extras=false){
         const center=gateCenter(p,q)
         outline=union([outline,place(housing,q)])
         bores.push(shift(cylinder(floor,h+1,a+p.radial),[...center,0]))
+        stemHoles.push(shift(keep(C.circle(stem+p.radial,64)),center))
         for(const sign of [-1,1]){
-          for(const y of [anchor,bolt])bores.push(shift(cylinder(0,h+1,p.hole/2),[...atPort(p,q,sign*lug,y),0]))
+          screws.push(atPort(p,q,sign*lug,bolt))
+          pockets.push(place(shift(round(7,14,.9),[sign*lug,d]),q))
         }
       }else{
         outline=q.male?union([outline,place(tongue,q)]):cut(outline,place(socket(g),q))
@@ -188,22 +194,17 @@ export function build(lib,p,extras=false){
     output('base',cut(base,combine(cuts)))
     const panel=rect(sw,sl)
     output('panel',fill(panel,0,p.sheet))
-    const rim=cut(cut(gate?body:outline,holes((p.hole+.7)/2)),round(sw-3,sl-3,3))
-    output('frame',fill(rim,0,p.frame))
+    const rim=cut(cut(outline,holes((p.hole+.7)/2)),round(sw-3,sl-3,3))
     if(gate&&p.ports.length){
-      const shoulder=h-floor-p.axial,top=h-floor+retainer+.4
+      // The continuous frame captures every rotor shoulder. Only the joining
+      // plates need screws at the seam; the frame uses its four corner screws.
+      const frame=fill(cut(rim,union(stemHoles)),0,p.frame)
+      output('frame',cut(frame,fill(union(pockets),p.frame-plate,plate+1)))
+      const shoulder=h-floor-p.axial,top=h-floor+p.frame+.4
       const rotor=combine([cylinder(0,shoulder,a),cylinder(shoulder,top,stem),
         fill(round(2.6,2*stem-1.2,.7),top,p.grip)])
       const valve=cut(rotor,fill(rect(passage,width+2),sill,opening))
       output('gate',valve)
-      const capHoles=[shift(keep(C.circle(stem+p.radial,64)),[0,axis])]
-      const slots=[]
-      for(const x of [-lug,lug]){
-        for(const y of [anchor,bolt])capHoles.push(disk([x,y],(p.hole+.7)/2))
-        slots.push(shift(round(7,14,.9),[x,d]))
-      }
-      const keeper=fill(cut(tab(.25),union(capHoles)),0,retainer)
-      output('retainer',cut(keeper,fill(union(slots),retainer-plate,plate+1)))
       const strap=cut(round(6.5,13.4,1.3),union([-3.5,3.5].map(y=>disk([0,y],(p.hole+.7)/2))))
       output('bridge',fill(strap,0,plate))
       if(extras){
@@ -214,7 +215,10 @@ export function build(lib,p,extras=false){
         }
         output('calibration',combine(tests))
       }
-    }else if(!gate){
+    }else{
+      output('frame',fill(rim,0,p.frame))
+    }
+    if(!gate){
       const block=shift(rect(2*b+6,d+3),[0,-(d+3)/2])
       const plug=union([shift(rect(2*b+6,3),[0,-1.5]),tongue])
       output('plug',fill(plug,0,h))
@@ -230,7 +234,7 @@ export function build(lib,p,extras=false){
       }
     }
     // Nominal hardware envelope for inspection only; no printable screw export.
-    const screwLength=Math.min(10,h+Math.min(p.frame,retainer)-1)
+    const screwLength=Math.min(10,h+p.frame-1)
     output('screw',combine([cylinder(0,screwLength,p.hole/2),cylinder(screwLength,screwLength+2.2,(p.hole+3.2)/2)]))
     return {parts,warnings,polygons:interior.toPolygons()}
   }finally{for(const r of resources.reverse())if(!r.isDeleted())r.delete()}

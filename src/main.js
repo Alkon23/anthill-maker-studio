@@ -18,7 +18,7 @@ const button=(id,glyph,title,text='',cls='',disabled=false)=>`<button data-actio
 const printer=['bed','nozzle','minimum']
 const dovetail=['neck','angle','depth','gap','opening','passage']
 const gateFields=['border','projection','housing','corner','rotor','radial','axial','grip','opening','passage']
-const profile=[...printer,...dovetail,...gateFields,'hole','connector']
+const profile=[...printer,...dovetail,...gateFields,'hole','connector','integratedFrame']
 const fields={
   width:['Ancho',36,500],length:['Largo',36,500],height:['Alto',5,100],floor:['Grosor del suelo',.5,20],
   wall:['Grosor de pared',.5,20],radius:['Radio de esquina',.1,12],count:['Cámaras',0,48,''],seed:['Semilla',0,999999,''],
@@ -29,7 +29,7 @@ const fields={
   gap:['Holgura del encaje',.05,.8],passage:['Ancho del paso',1,20],opening:['Altura del paso',1,20],
   rotor:['Diámetro del rotor',9,24],radial:['Holgura radial',.05,.6],
   axial:['Holgura vertical',.05,.6],grip:['Altura de la palanca',2,12],
-  border:['Ancho del borde',8,30],projection:['Saliente del conector',14,40],
+  border:['Ancho del borde',8,30],projection:['Saliente del conector',7.5,40],
   housing:['Ancho del conector',28,70],corner:['Radio del conector',.5,12]
 }
 const number=n=>n.toLocaleString('es')
@@ -37,6 +37,11 @@ const covers={Clear:'Transparente',Opaque:'Opaca'}
 const names={Body:'Base',Doors:'Puertas',Interior:'Interior',Cover:'Tapa',Parts:'Lista de piezas'}
 function parseProject(text){
   const q={...fitDefaults,...JSON.parse(text)}
+  // Migrate only the old stock housing; keep custom dimensions on imported projects.
+  if(!q.integratedFrame&&q.projection===14.5&&q.housing===32&&q.corner===4&&q.rotor===12){
+    for(const key of ['projection','housing','corner'])q[key]=fitDefaults[key]
+  }
+  q.integratedFrame=true
   if(q.connector==='friction')q.connector='gate'
   if(!['dovetail','gate'].includes(q.connector))throw Error()
   for(const key of ['diameter','bore','insertion','clearance','chamfer'])delete q[key]
@@ -79,7 +84,7 @@ function connectorSelector(){
   return `<label class="joint">Tipo de conector<select aria-label="Tipo de conector" data-connector>
     <option value="dovetail" ${p.connector==='dovetail'?'selected':''}>Cola de milano</option>
     <option value="gate" ${p.connector==='gate'?'selected':''}>Compuerta giratoria</option>
-    </select></label><p>${p.connector==='gate'?'La compuerta gira 90° dentro del saliente. Las dos pletinas de unión quedan fuera de la tapa.':'Desliza un módulo desde arriba para unir las puertas.'} Se aplica a todas las puertas del módulo.</p>`
+    </select></label><p>${p.connector==='gate'?`El marco sujeta los rotores. Las dos pletinas unen los módulos con cuatro tornillos. Separación entre bases: ${number(p.projection*2)} mm.`:'Desliza un módulo desde arriba para unir las puertas.'} Se aplica a todas las puertas del módulo.</p>`
 }
 function ports(){
   return connectorSelector()+button('settings','Settings','Ajustar dimensiones del conector','Dimensiones del conector','wide')+
@@ -117,7 +122,7 @@ function visiblePart(key){
   if(key==='bridge')return !!display.partner
   if(key==='panel'||key==='frame')return lid||display.mode==='explode'||!!display.partner
   if(key==='cap'||key==='plug')return display.closures||display.mode==='explode'
-  if(key==='screw')return visiblePart('frame')||(p.connector==='gate'&&p.ports.length>0)
+  if(key==='screw')return visiblePart('frame')||!!display.partner
   return true
 }
 function revealPart(key){
@@ -223,10 +228,10 @@ function settings(){
 const issues=()=>result.warnings.map(t=>`<p class="error">${escape(t)}</p>`).join('')
 function exportsMenu(){
   const gate=p.connector==='gate'
-  const hardware=gate?[['gate','Rotor con palanca · 1 por puerta'],['retainer','Retenedor · 1 por puerta'],['bridge','Pletina · 2 por unión']]:[['cap','Cierre para puerta macho'],['plug','Tapón para puerta hembra']]
+  const hardware=gate?[['gate','Rotor con palanca · 1 por puerta'],['bridge','Pletina · 2 por unión']]:[['cap','Cierre para puerta macho'],['plug','Tapón para puerta hembra']]
   const entries=[['base','Base del módulo'],['frame','Marco de sujeción'],p.cover==='Clear'?['svg','Plantilla de corte']:['panel','Tapa opaca'],...hardware,['calibration',gate?'Rotor y anillos de prueba':'Calibración del encaje']]
   modal('Exportar piezas',issues()+(result.parts?entries.filter(([key])=>!gate||p.ports.length||['base','frame','panel','svg'].includes(key)).map(([key,title])=>button('file:'+key,'Download',title,title+`<small>${key==='svg'?'SVG':'STL'}</small>`,'wide')).join(''):'')+
-  `<p>Holguras de calibración de izquierda a derecha: ${samples.map(number).join(' · ')} mm. Mantén ese orden en el laminador.</p>${gate?'<p>Coloca el rotor y fija el retenedor con dos tornillos en los orificios interiores. Alinea módulos compatibles y atornilla dos pletinas en los rebajes exteriores. Cierra ambas compuertas antes de separar los módulos. Verifica las medidas de los tornillos antes de comprarlos.</p>':''}<p>Este diseño no incluye rejillas de ventilación. Comprueba el encaje, la ventilación, la humedad y las posibles vías de escape antes de introducir hormigas.</p>`)
+  `<p>Holguras de calibración de izquierda a derecha: ${samples.map(number).join(' · ')} mm. Mantén ese orden en el laminador.</p>${gate?'<p>Coloca la tapa y los rotores antes de fijar el marco con los cuatro tornillos de las esquinas. Atornilla las dos pletinas en los rebajes de la unión. Cierra ambas compuertas antes de separar los módulos. Retira las pletinas antes de levantar el marco, que también sujeta los rotores.</p>':''}<p>Este diseño no incluye rejillas de ventilación. Comprueba el encaje, la ventilación, la humedad y las posibles vías de escape antes de introducir hormigas.</p>`)
 }
 function action(id){
   const [cmd,arg]=id.split(':')
@@ -236,7 +241,10 @@ function action(id){
     case 'inspector':document.body.classList.toggle('expanded');return
     case 'project':return modal('Proyecto',`<input id="name" aria-label="Nombre del proyecto" maxlength="60" value="${escape(p.name)}">`+button('rename','PenLine','Cambiar nombre','Cambiar nombre','wide')+button('new','FilePlus','Nuevo proyecto','Nuevo proyecto','wide')+button('load','FolderOpen','Abrir proyecto','Abrir proyecto JSON','wide')+button('save','FileJson','Guardar proyecto','Guardar proyecto JSON','wide'))
     case 'rename':dialog.close();return change(()=>p.name=$('#name').value.trim()||'Sin título')
-    case 'new':dialog.close();return change(()=>{p=structuredClone(initial);if(localStorage.defaults)p=parseProject(JSON.stringify({...p,...JSON.parse(localStorage.defaults)}))})
+    case 'new':dialog.close();return change(()=>{
+      p=structuredClone(initial)
+      if(localStorage.defaults)p=parseProject(JSON.stringify({...p,integratedFrame:false,...JSON.parse(localStorage.defaults)}))
+    })
     case 'load':dialog.close();return $('#file').click()
     case 'save':dialog.close();return download('proyecto.json',JSON.stringify(p,null,2))
     case 'settings':return settings()
@@ -250,7 +258,7 @@ function action(id){
         const [x,y]=sheetSize(p)
         return download('plantilla.svg',`<svg xmlns="http://www.w3.org/2000/svg" width="${x}mm" height="${y}mm" viewBox="0 0 ${x} ${y}"><rect width="${x}" height="${y}" fill="none" stroke="black" stroke-width=".01"/></svg>`)
       }
-      const file={base:'base',frame:'marco',panel:'tapa',gate:'rotor',retainer:'retenedor',bridge:'pletina',cap:'cierre',plug:'tapon',calibration:'calibracion'}[arg]
+      const file={base:'base',frame:'marco',panel:'tapa',gate:'rotor',bridge:'pletina',cap:'cierre',plug:'tapon',calibration:'calibracion'}[arg]
       return download(file+'.stl',stl(result.parts[arg]||build(lib,p,true).parts[arg]))
     }
     case 'undo':case 'redo':{
