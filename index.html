@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Formic · Diseñador de hormigueros</title>
+</head>
+<body>
+  <header>
+    <strong><svg viewBox="0 0 36 36" width="36" height="36" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(32 18 18)"><circle cx="18" cy="9" r="3.5"/><ellipse cx="18" cy="17" rx="2.5" ry="4"/><ellipse cx="18" cy="27" rx="4.5" ry="6"/><path fill="none" d="M16 7l-4-5m8 5 4-5M18 15l-8-3-3-5m11 10L8 18l-3 3m13-2-8 4-1 7m9-15 8-3 3-5m-11 10 10 1 3 3m-13-2 8 4 1 7"/></g></svg>Formic</strong>
+    <div id="project"></div><div id="history"></div><div id="actions"></div>
+  </header>
+  <main>
+    <section id="workspace">
+      <div id="viewport"></div><svg id="dimensions"></svg>
+      <div id="mode" class="float"></div>
+      <div id="tools" class="float"></div>
+      <div id="display" class="float"></div>
+      <div id="zoom" class="float"></div>
+      <div id="axes"></div>
+      <div id="hint"></div>
+    </section>
+    <aside><div id="heading"></div><div id="panel"></div></aside>
+  </main>
+  <footer></footer>
+  <dialog></dialog>
+  <input hidden type="file" id="file" accept=".json">
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
