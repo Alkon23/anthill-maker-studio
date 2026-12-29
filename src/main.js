@@ -4,7 +4,8 @@ import './style.css'
 import Module from 'manifold-3d'
 import url from 'manifold-3d/manifold.wasm?url'
 import {createIcons,Box,Settings,Download,ChevronDown,ChevronUp,Undo2,Redo2,Save,FolderOpen,Plus,Minus,Maximize,MousePointer2,Hand,Brush,Eraser,Plug,Axis3d,Grid2x2,Ruler,Layers,SlidersHorizontal,Shuffle,Printer,CircleCheck,TriangleAlert,Trash2,X,Sun,Moon,PenLine,FilePlus,Eye,EyeOff,Route,Shapes,Move3d,RotateCcw,FileJson,Scan,PanelRight,SquareDashed,Mouse,Waypoints} from 'lucide'
-import {build,initial,position,sheetSize,sides,fitDefaults,joint,gateCenter,samples} from './model'
+import {build,initial,position,sheetSize,sides,fitDefaults,joint,gateCenter,samples,footprint} from './model'
+import {inventory,companion} from './assembly'
 import {viewport,stl} from './view'
 
 const icons={Box,Settings,Download,ChevronDown,ChevronUp,Undo2,Redo2,Save,FolderOpen,Plus,Minus,Maximize,MousePointer2,Hand,Brush,Eraser,Plug,Axis3d,Grid2x2,Ruler,Layers,SlidersHorizontal,Shuffle,Printer,CircleCheck,TriangleAlert,Trash2,X,Sun,Moon,PenLine,FilePlus,Eye,EyeOff,Route,Shapes,Move3d,RotateCcw,FileJson,Scan,PanelRight,SquareDashed,Mouse,Waypoints}
@@ -16,7 +17,7 @@ const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"',
 const button=(id,glyph,title,text='',cls='',disabled=false)=>`<button data-action="${id}" class="${cls}" title="${title}" aria-label="${title}" ${disabled?'disabled':''}>${glyph?icon(glyph):''}${text}</button>`
 const printer=['bed','nozzle','minimum']
 const dovetail=['neck','angle','depth','gap','opening','passage']
-const gateFields=['rotor','radial','axial','grip','opening','passage']
+const gateFields=['border','projection','housing','corner','rotor','radial','axial','grip','opening','passage']
 const profile=[...printer,...dovetail,...gateFields,'hole','connector']
 const fields={
   width:['Ancho',36,500],length:['Largo',36,500],height:['Alto',5,100],floor:['Grosor del suelo',.5,20],
@@ -27,11 +28,13 @@ const fields={
   neck:['Ancho del cuello',6,40],depth:['Profundidad del encaje',2,14],angle:['Ángulo de la cola de milano',5,35,'°'],
   gap:['Holgura del encaje',.05,.8],passage:['Ancho del paso',1,20],opening:['Altura del paso',1,20],
   rotor:['Diámetro del rotor',9,24],radial:['Holgura radial',.05,.6],
-  axial:['Holgura vertical',.05,.6],grip:['Altura de la palanca',2,12]
+  axial:['Holgura vertical',.05,.6],grip:['Altura de la palanca',2,12],
+  border:['Ancho del borde',8,30],projection:['Saliente del conector',14,40],
+  housing:['Ancho del conector',28,70],corner:['Radio del conector',.5,12]
 }
 const number=n=>n.toLocaleString('es')
 const covers={Clear:'Transparente',Opaque:'Opaca'}
-const names={Body:'Base',Doors:'Puertas',Interior:'Interior',Cover:'Tapa'}
+const names={Body:'Base',Doors:'Puertas',Interior:'Interior',Cover:'Tapa',Parts:'Lista de piezas'}
 function parseProject(text){
   const q={...fitDefaults,...JSON.parse(text)}
   if(q.connector==='friction')q.connector='gate'
@@ -51,6 +54,17 @@ try{
 }catch{}
 const undo=[],redo=[],open=new Set(['Body','Interior'])
 let flat=false,lid=false,measure=true,tool='select',result,lib,view,stroke,drag,saved=true
+const display={mode:'3d',spread:24,connection:-1,hidden:new Set(),solo:'',highlight:'',closures:false,items:[]}
+function setMode(mode){
+  flat=mode==='2d'
+  tool='select'
+  display.mode=mode
+  display.solo=display.highlight=''
+  display.hidden.clear()
+  display.closures=false
+  if(flat||mode==='parts')display.connection=-1
+  $('#panel').scrollTop=0
+}
 const selected=bool=>bool?'selected':''
 const field=k=>{
   const [label,min,max,unit='mm']=fields[k]
@@ -65,7 +79,7 @@ function connectorSelector(){
   return `<label class="joint">Tipo de conector<select aria-label="Tipo de conector" data-connector>
     <option value="dovetail" ${p.connector==='dovetail'?'selected':''}>Cola de milano</option>
     <option value="gate" ${p.connector==='gate'?'selected':''}>Compuerta giratoria</option>
-    </select></label><p>${p.connector==='gate'?'Gira la palanca 90° para abrir o cerrar el paso. Dos pletinas atornilladas unen los módulos. El mecanismo requiere un marco más ancho.':'Desliza un módulo desde arriba para unir las puertas.'} Se aplica a todas las puertas del módulo.</p>`
+    </select></label><p>${p.connector==='gate'?'La compuerta gira 90° dentro del saliente. Las dos pletinas de unión quedan fuera de la tapa.':'Desliza un módulo desde arriba para unir las puertas.'} Se aplica a todas las puertas del módulo.</p>`
 }
 function ports(){
   return connectorSelector()+button('settings','Settings','Ajustar dimensiones del conector','Dimensiones del conector','wide')+
@@ -75,21 +89,83 @@ function ports(){
     ${p.connector==='gate'?button(`turn:${i}`,'',`${q.closed?'Abrir':'Cerrar'} compuerta ${i+1}`,q.closed?'Cerrada':'Abierta',selected(!q.closed)):button(`gender:${i}`,'','Cambiar tipo',q.male?'Macho':'Hembra')}
     <input aria-label="Posición de la puerta ${i+1}" type="number" min="0" max="100" data-pos="${i}" value="${q.pos}">%
     ${button(`delete:${i}`,'Trash2','Eliminar puerta')}</div>`).join('')+
-    button('add','Plus','Añadir puerta','Añadir puerta','wide')+button('doors','Plug','Colocar puertas en el plano','Colocar en 2D',selected(tool==='doors')+' wide')
+    button('add','Plus','Añadir puerta','Añadir puerta','wide')+button('doors','Plug','Colocar puertas en el plano','Colocar en 2D',selected(tool==='doors')+' wide')+
+    joinControl()
+}
+function joinControl(){
+  if(!p.ports.length||!result.parts)return ''
+  return `<label class="joint">Previsualizar unión<select data-join aria-label="Previsualizar unión">
+    <option value="-1">Sin módulo vecino</option>${p.ports.map((port,i)=>`<option value="${i}" ${i===display.connection?'selected':''}>${i+1} · ${sides[port.side]} · ${number(port.pos)} %</option>`).join('')}</select></label>`
+}
+function prepareDisplay(){
+  if(!result.parts||!p.ports[display.connection])display.connection=-1
+  display.items=result.parts?inventory(p,result.parts,display.connection):[]
+  if(!display.items.some(t=>t.key===display.solo))display.solo=''
+  display.partner=null
+  if(display.connection>=0&&!display.solo){
+    if(result.neighbor?.index!==display.connection){
+      const neighbor=companion(p,display.connection)
+      const {parts}=build(lib,neighbor.project)
+      result.neighbor={...neighbor,index:display.connection,parts}
+    }
+    display.partner=result.neighbor
+  }
+}
+function visiblePart(key){
+  if(display.hidden.has(key))return false
+  if(display.mode==='parts')return true
+  if(key==='bridge')return !!display.partner
+  if(key==='panel'||key==='frame')return lid||display.mode==='explode'||!!display.partner
+  if(key==='cap'||key==='plug')return display.closures||display.mode==='explode'
+  if(key==='screw')return visiblePart('frame')||(p.connector==='gate'&&p.ports.length>0)
+  return true
+}
+function revealPart(key){
+  display.hidden.delete(key)
+  if(display.mode==='parts')return
+  if(['panel','frame','screw'].includes(key))lid=true
+  if(['cap','plug'].includes(key))display.closures=true
+  if(key==='bridge'&&display.connection<0)display.connection=0
+}
+function partList(){
+  const {mode,hidden,highlight,solo,items,connection}=display
+  if(!items.length)return '<p>Corrige las dimensiones en la vista 3D para ver las piezas.</p>'
+  const reset=solo||highlight||hidden.size?button('all','RotateCcw','Mostrar todas las piezas','Mostrar todas','wide'):''
+  const cards=items.map(({key,name,count,format,note,size})=>{
+    const file=format==='SVG'?'svg':key
+    return `<article class="piece ${selected(highlight===key||solo===key)}">
+      <button data-action="highlight:${key}" title="Resaltar ${name}">${name}<small>×${count}</small></button>
+      <div>${button('hide:'+key,visiblePart(key)?'Eye':'EyeOff',`${visiblePart(key)?'Ocultar':'Mostrar'} ${name}`,'','',!!solo)}
+      ${button('solo:'+key,'Scan',solo===key?'Volver':`Aislar ${name}`,'',selected(solo===key))}
+      ${format==='Externo'?'':button('file:'+file,'Download',`Descargar ${name} · ${format}`)}</div>
+      <p>${size.map(n=>number(+n.toFixed(2))).join(' × ')} mm · ${format}</p>
+      ${note?`<p>${note}</p>`:''}</article>`
+  }).join('')
+  return `${mode==='explode'?`<label class="joint">Separación <input aria-label="Separación" id="spread" type="range" min="0" max="60" value="${display.spread}"></label>`:''}
+    ${joinControl()}${connection>=0?'<p>Las cantidades excluyen el módulo vecino de referencia.</p>':''}
+    <p>${mode==='parts'?'Una muestra por tipo, a escalas distintas. Pulsa su nombre para aislarla.':'Pulsa el nombre para resaltar la pieza o el icono de enfoque para aislarla.'}</p>
+    ${reset}${cards}`
 }
 function ui(){
+  prepareDisplay()
+  const {mode,solo}=display
+  const inspecting=mode==='parts'||mode==='explode'
   document.body.classList.toggle('dark',dark)
   $('#project').innerHTML=button('project','','Menú del proyecto',`<span>${escape(p.name)}</span>${icon('ChevronDown')}`)
   $('#history').innerHTML=button('undo','Undo2','Deshacer','','',!undo.length)+button('redo','Redo2','Rehacer','','',!redo.length)
   $('#actions').innerHTML=button('settings','Settings','Ajustes')+button('save','Save','Guardar proyecto','<span>Guardar</span>','save')+button('export','Download','Exportar','Exportar','primary')+button('inspector','PanelRight','Mostrar u ocultar propiedades','','mobile')
-  $('#mode').innerHTML=button('2d','Grid2x2','Editor 2D','2D',selected(flat))+button('3d','Box','Vista previa 3D','3D',selected(!flat))
+  $('#mode').innerHTML=[['2d','Grid2x2','2D'],['3d','Box','3D'],['explode','Layers','Despiece'],['parts','Shapes','Piezas']].map(([key,glyph,text])=>button(key,glyph,text,text,selected(key===mode))).join('')
   $('#tools').innerHTML=[['select','MousePointer2','Seleccionar o girar'],['pan','Hand','Desplazar'],['brush','Brush','Dibujar cámara'],['tunnel','Route','Dibujar túnel'],['erase','Eraser','Borrar'],['doors','Plug','Colocar o mover puertas']].map(([id,g,t],i)=>(i===2||i===5?'<hr>':'')+button(id,g,t,'',selected(tool===id))).join('')
   $('#display').innerHTML=button('measure','Ruler','Mostrar u ocultar medidas','',selected(measure))+button('lid','Layers','Mostrar u ocultar tapa','',selected(lid))
+  $('#tools').hidden=inspecting||!!solo
+  $('#display').hidden=inspecting||!!solo||!!display.partner
   $('#zoom').innerHTML=button('out','Minus','Alejar')+'<span id="percent">100%</span>'+button('in','Plus','Acercar')+'<hr>'+button('reset','Maximize','Ajustar vista')
   const drawing=['brush','erase','tunnel'].includes(tool)
   $('#hint').innerHTML=tool==='doors'?'Pulsa un borde para añadir una puerta · Arrastra para moverla':drawing?`${tool==='erase'?'Borrar':'Dibujar'} · ${number(p[tool==='tunnel'?'tunnel':'toolSize'])} mm`:flat?'Arrastra para desplazar · Rueda para acercar':'Arrastra para girar · Rueda para acercar'
   $('#heading').innerHTML=`${icon('SlidersHorizontal')} Ajustes del módulo`+button('settings','Settings','Impresora y encajes')
-  $('#panel').innerHTML=section('Body','Box',`<div class="triple">${list(['width','length','height'])}</div>`+list(['wall','floor','radius']))+
+  const total=footprint(p).map(number).join(' × ')
+  $('#panel').innerHTML=section('Body','Box',`<div class="triple">${list(['width','length','height'])}</div><p>Con conectores: ${total} mm</p>`+list(['wall','floor','radius']))+
+    (!flat?section('Parts','Layers',partList(),display.items.length):'')+
     section('Doors','Plug',ports(),String(p.ports.length))+
     section('Interior','Shapes',list(['count','size','tunnel'])+
     `<label title="Ajusta el alto de la base sin cambiar el suelo ni la tapa">Altura de cámara<span class="value"><input aria-label="Altura de cámara" type="number" data-key="cavity" min="1" max="${100-p.floor-p.sheet}" step="any" value="${+(p.height-p.floor-p.sheet).toFixed(3)}">mm</span></label>`+
@@ -98,13 +174,21 @@ function ui(){
     section('Cover','Layers',`<div class="pair">${['Clear','Opaque'].map(c=>button(c,'',covers[c],covers[c],selected(p.cover===c))).join('')}</div>`+list(['sheet','frame'])+
     `<p>${p.cover==='Clear'?'Lámina externa':'Tapa impresa'}: ${sheetSize(p).map(number).join(' × ')} mm. Sujétala con el marco impreso y cuatro tornillos.</p>`+
     button('lid',lid?'EyeOff':'Eye','Mostrar u ocultar tapa',lid?'Ocultar tapa':'Ver tapa','wide'),covers[p.cover])
+  if(inspecting){
+    $('#heading').innerHTML=`${icon('Layers')} Lista de piezas`+button('3d','X','Volver al módulo')
+    $('#panel').innerHTML=`<div class="content inventory">${partList()}</div>`
+  }
+  $('#workspace').classList.toggle('catalog',mode==='parts'&&!solo)
+  if(mode==='parts')$('#hint').textContent='Muestras a distintas escalas'
+  if(display.partner)$('#hint').innerHTML=button('disconnect','X','Salir de la unión','Salir de la unión')
+  if(solo)$('#hint').innerHTML=button('all','RotateCcw','Mostrar todas las piezas','Mostrar todas')
   const warnings=result.warnings
   $('#hint').classList.toggle('error',!result.parts)
   if(!result.parts)$('#hint').textContent=warnings[0]
   $('footer').innerHTML=button('checks',warnings.length?'TriangleAlert':'CircleCheck','Comprobar geometría',warnings.length?`${warnings.length} aviso${warnings.length>1?'s':''}`:'Geometría válida',warnings.length?'error':'success')+
     `<span>${[p.width,p.length,p.height].map(number).join(' × ')} mm</span><span>${p.ports.length} puerta${p.ports.length===1?'':'s'}</span><span>${saved?'Guardado localmente':'Error al guardar'}</span>`+button('settings','Printer','Ajustes de impresión',`Bambu Lab A1 · ${number(p.nozzle)} mm`)
   paint()
-  view.set(p,result.parts,flat,lid,tool,measure)
+  view.set(p,result.parts,flat,lid,tool,measure,display)
 }
 function rebuild(){
   try{result=build(lib,p)}catch(e){result={warnings:[e.message||'Dimensiones no válidas']}}
@@ -139,10 +223,10 @@ function settings(){
 const issues=()=>result.warnings.map(t=>`<p class="error">${escape(t)}</p>`).join('')
 function exportsMenu(){
   const gate=p.connector==='gate'
-  const hardware=gate?[['gate','Rotor con palanca · 1 por puerta'],['bridge','Pletina · 2 por unión']]:[['cap','Cierre para puerta macho'],['plug','Tapón para puerta hembra']]
+  const hardware=gate?[['gate','Rotor con palanca · 1 por puerta'],['retainer','Retenedor · 1 por puerta'],['bridge','Pletina · 2 por unión']]:[['cap','Cierre para puerta macho'],['plug','Tapón para puerta hembra']]
   const entries=[['base','Base del módulo'],['frame','Marco de sujeción'],p.cover==='Clear'?['svg','Plantilla de corte']:['panel','Tapa opaca'],...hardware,['calibration',gate?'Rotor y anillos de prueba':'Calibración del encaje']]
-  modal('Exportar piezas',issues()+(result.parts?entries.map(([key,title])=>button('file:'+key,'Download',title,title+`<small>${key==='svg'?'SVG':'STL'}</small>`,'wide')).join(''):'')+
-  `<p>Holguras de calibración de izquierda a derecha: ${samples.map(number).join(' · ')} mm. Mantén ese orden en el laminador.</p>${gate?'<p>Coloca los rotores antes de atornillar el marco. Alinea dos módulos con las mismas medidas de paso, rotor y altura. Atornilla una pletina a cada lado de la unión. Comprueba que ambas compuertas giren libremente y cierren el paso antes de separar los módulos.</p>':''}<p>Este diseño no incluye rejillas de ventilación. Comprueba el encaje, la ventilación, la humedad y las posibles vías de escape antes de introducir hormigas.</p>`)
+  modal('Exportar piezas',issues()+(result.parts?entries.filter(([key])=>!gate||p.ports.length||['base','frame','panel','svg'].includes(key)).map(([key,title])=>button('file:'+key,'Download',title,title+`<small>${key==='svg'?'SVG':'STL'}</small>`,'wide')).join(''):'')+
+  `<p>Holguras de calibración de izquierda a derecha: ${samples.map(number).join(' · ')} mm. Mantén ese orden en el laminador.</p>${gate?'<p>Coloca el rotor y fija el retenedor con dos tornillos en los orificios interiores. Alinea módulos compatibles y atornilla dos pletinas en los rebajes exteriores. Cierra ambas compuertas antes de separar los módulos. Verifica las medidas de los tornillos antes de comprarlos.</p>':''}<p>Este diseño no incluye rejillas de ventilación. Comprueba el encaje, la ventilación, la humedad y las posibles vías de escape antes de introducir hormigas.</p>`)
 }
 function action(id){
   const [cmd,arg]=id.split(':')
@@ -166,7 +250,7 @@ function action(id){
         const [x,y]=sheetSize(p)
         return download('plantilla.svg',`<svg xmlns="http://www.w3.org/2000/svg" width="${x}mm" height="${y}mm" viewBox="0 0 ${x} ${y}"><rect width="${x}" height="${y}" fill="none" stroke="black" stroke-width=".01"/></svg>`)
       }
-      const file={base:'base',frame:'marco',panel:'tapa',gate:'rotor',bridge:'pletina',cap:'cierre',plug:'tapon',calibration:'calibracion'}[arg]
+      const file={base:'base',frame:'marco',panel:'tapa',gate:'rotor',retainer:'retenedor',bridge:'pletina',cap:'cierre',plug:'tapon',calibration:'calibracion'}[arg]
       return download(file+'.stl',stl(result.parts[arg]||build(lib,p,true).parts[arg]))
     }
     case 'undo':case 'redo':{
@@ -175,13 +259,25 @@ function action(id){
     }
     case 'in':case 'out':return view.zoom(cmd==='in'?1.2:1/1.2)
     case 'reset':return view.reset()
-    case '2d':case '3d':flat=cmd==='2d';tool='select';break
+    case '2d':case '3d':case 'parts':case 'explode':setMode(cmd);break
+    case 'disconnect':display.connection=-1;break
+    case 'all':display.hidden.clear();display.solo=display.highlight='';lid=true;display.closures=true;break
+    case 'solo':display.solo=display.solo===arg?'':arg;display.highlight='';break
+    case 'highlight':
+      display.highlight=display.highlight===arg?'':arg
+      display.solo=''
+      revealPart(arg)
+      break
+    case 'hide':
+      if(visiblePart(arg))display.hidden.add(arg)
+      else revealPart(arg)
+      break
     case 'select':case 'pan':tool=cmd;break
     case 'measure':measure=!measure;break
     case 'lid':lid=!lid;tool='select';break
     case 'Clear':case 'Opaque':lid=true;tool='select';return change(()=>p.cover=cmd)
     case 'brush':case 'erase':case 'tunnel':case 'doors':
-      flat=true;lid=false;tool=cmd;open.add(cmd==='doors'?'Doors':'Interior');break
+      setMode('2d');lid=false;tool=cmd;open.add(cmd==='doors'?'Doors':'Interior');break
     case 'generate':return change(()=>{p.seed=Math.floor(Math.random()*1e6);p.count||=9;lid=false})
     case 'clear':return change(()=>{p.count=0;p.strokes=[];tool='brush';lid=false})
     case 'delete':return change(()=>p.ports.splice(+arg,1))
@@ -200,8 +296,21 @@ document.addEventListener('click',e=>{
   const btn=e.target.closest('button')
   if(btn)action(btn.dataset.action)
 })
+document.addEventListener('input',e=>{
+  if(e.target.id!=='spread')return
+  display.spread=+e.target.value
+  view.set(p,result.parts,flat,lid,tool,measure,display)
+})
 document.addEventListener('change',e=>{
   const el=e.target,{key,side,pos}=el.dataset
+  if(el.hasAttribute('data-join')){
+    if(flat||display.mode==='parts')setMode('3d')
+    display.solo=''
+    display.connection=+el.value
+    if(display.connection>=0)open.add('Parts')
+    ui()
+    return
+  }
   if(el.hasAttribute('data-connector')){
     change(()=>p.connector=el.value)
     if(dialog.open)settings()

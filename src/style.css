@@ -148,3 +148,33 @@ dialog p{margin:12px 0}
   button,.float button,#tools button{min-width:44px;min-height:44px}
   footer button{min-height:30px}
 }
+[hidden]{display:none!important}
+#mode button{width:auto;padding:0 13px}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#labels button{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;background:var(--surface);border:1px solid var(--border);height:30px;font-size:12px}
+#labels button:hover,.piece.selected{background:var(--selected)}
+#hint button{pointer-events:auto;background:var(--surface);border:1px solid var(--border)}
+.inventory{padding-top:18px}
+.piece{display:grid;grid-template-columns:1fr auto;align-items:center;border-top:1px solid var(--line);padding:8px 0;gap:2px}
+.piece>button{justify-content:flex-start;white-space:normal;text-align:left;padding:4px;height:auto;min-height:36px}
+.piece>div{display:flex}
+.piece>div button{padding:0 6px}
+.piece svg{width:16px}
+.piece p{grid-column:1/-1;margin:0;padding:0 4px;font-size:12px}
+#spread{width:100%;accent-color:var(--accent)}
+@media(max-width:1150px){
+  #mode button{padding:0 9px}
+  #mode button svg{display:none}
+}
+@media(max-width:940px){
+  #mode{left:10px;transform:none}
+}
+@media(max-width:600px){
+  #mode button{font-size:12px;padding:0 6px}
+  #display{top:78px}
+  #labels button{font-size:10px;white-space:normal;line-height:1.2;width:max-content;max-width:38vw;min-height:30px}
+  #labels~#hint{max-width:92%;white-space:normal;text-align:center}
+  .piece>div button{min-width:34px}
+  .catalog #zoom{bottom:12px}
+  .catalog #axes,.catalog #hint{display:none}
+}

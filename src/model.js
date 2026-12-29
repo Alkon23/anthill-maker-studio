@@ -1,5 +1,6 @@
 export const fitDefaults={
-  connector:'dovetail',rotor:12,radial:.2,axial:.25,grip:5
+  connector:'dovetail',rotor:12,radial:.2,axial:.25,grip:5,
+  border:8,projection:14.5,housing:32,corner:4
 }
 export const samples=[.1,.15,.2,.25,.3]
 export const initial = {
@@ -18,14 +19,30 @@ export function position(p,{side,pos}){
 }
 export function joint(p){
   const gate=p.connector==='gate'
-  return {gate,depth:gate?0:p.depth,width:gate?p.rotor:p.neck,passage:p.passage}
+  return {gate,depth:gate?p.projection:p.depth,width:gate?p.rotor:p.neck,passage:p.passage}
+}
+// Local X runs along the door, +Y points out of the module.
+export function atPort(p,port,u,v){
+  const [x,y]=position(p,port)
+  return [[x+u,y+v],[x+v,y-u],[x-u,y-v],[x-v,y+u]][port.side]
+}
+export function gateLayout(p){
+  return {axis:p.projection-p.rotor/2-2,offset:p.rotor/2+4.5,anchor:3.75,
+    bolt:p.projection-3.5,plate:1.6,retainer:3.2}
 }
 export function gateCenter(p,port){
-  const [x,y]=position(p,port),r=p.rotor/2+2.5
-  return [[x,y-r],[x-r,y],[x,y+r],[x+r,y]][port.side]
+  return atPort(p,port,0,gateLayout(p).axis)
+}
+export function footprint(p){
+  const {gate,depth}=joint(p)
+  const edges=new Set(p.ports.filter(q=>gate||q.male).map(q=>q.side))
+  return [p.width+depth*(edges.has(1)+edges.has(3)),p.length+depth*(edges.has(0)+edges.has(2))]
+}
+export function cornerScrews(p){
+  return [-1,1].flatMap(x=>[-1,1].map(y=>[x*(p.width/2-4.5),y*(p.length/2-4.5)]))
 }
 export function sheetSize(p){
-  const inset=p.connector==='gate'?p.rotor+5:Math.max(p.depth+1.6,8)
+  const inset=p.connector==='gate'?p.border:Math.max(p.depth+1.6,8)
   return [p.width-2*inset,p.length-2*inset]
 }
 const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])
@@ -55,8 +72,17 @@ export function build(lib,p,extras=false){
     const {width:w,length:l,height:h,floor,gap:g,opening}=p
     const {gate,depth:d,width,passage}=joint(p)
     const [sw,sl]=sheetSize(p), z=h-p.sheet, aw=sw-2*p.wall, al=sl-2*p.wall
-    const a=width/2, b=gate?a+9:a+d*Math.tan(p.angle*Math.PI/180)
+    const a=width/2, b=gate?p.housing/2:a+d*Math.tan(p.angle*Math.PI/180)
     const tolerance=gate?p.radial:g
+    const layout=gateLayout(p)
+    const {axis,offset:lug,anchor,bolt,plate,retainer}=layout
+    if(gate&&p.ports.length){
+      if(axis<a+p.radial+.1-1e-6||d<14)
+        throw Error(`Aumenta el saliente a ${Math.max(14,width+2.1+p.radial).toFixed(2)} mm o más para alojar el rotor.`)
+      if(b<lug+5||p.corner>b-lug-.5||p.corner*2>=d-.3)
+        throw Error('Aumenta el ancho del conector o reduce el radio de sus esquinas.')
+      if(p.hole>3.2)throw Error('Usa un orificio guía de hasta 3,2 mm para las pletinas.')
+    }
     // At 90° the ends of the transverse slot must lie entirely behind the socket wall.
     if(gate&&passage/Math.SQRT2+p.radial+p.axial>=a)
       throw Error('El paso es demasiado ancho para cerrar la compuerta. Aumenta el diámetro del rotor o reduce el ancho del paso.')
@@ -71,36 +97,37 @@ export function build(lib,p,extras=false){
     if(p.radius>9&&4.5-(p.radius-4.5)*(Math.SQRT2-1)<(p.hole+.7)/2+p.minimum)
       warnings.push('El redondeo de la esquina deja poco material alrededor del tornillo.')
     if(Math.min(w,l)/2<b+12) warnings.push('El conector es demasiado ancho para esta base.')
-    const maleSides=new Set(p.ports.filter(q=>q.male).map(q=>q.side))
-    const span=[w+d*(maleSides.has(1)+maleSides.has(3)),l+d*(maleSides.has(0)+maleSides.has(2))]
+    const span=footprint(p)
     if(Math.max(...span,h+p.frame)>p.bed) warnings.push('La pieza supera el volumen de impresión.')
     const body=round(w,l,p.radius)
-    const screws=[]
-    for(const x of [-1,1]) for(const y of [-1,1]) screws.push([x*(w/2-4.5),y*(l/2-4.5)])
+    const screws=cornerScrews(p)
     const holes=r=>union(screws.map(pt=>disk(pt,r)))
     const tongue=gate?null:keep(new C([[[-a+.2,-.5],[a-.2,-.5],[a,0],[b,d],[-b,d],[-a,0]]]))
     const socket=gap=>keep(keep(tongue.rotate(180)).offset(gap,'Miter'))
     const cylinder=(start,end,r)=>shift(keep(M.cylinder(end-start,r,r,64)),[0,0,start])
     const combine=items=>keep(M.union(items))
-    const stem=a-1.6,frameHoles=[]
+    const stem=a-1.6
+    // Round only the two outer corners. Overlap the body for a solid union.
+    function tab(start){
+      const top=shift(round(p.housing,d-start,p.corner),[0,(d+start)/2])
+      return union([top,shift(rect(p.housing,(d-start)/2),[0,start+(d-start)/4])])
+    }
+    const housing=gate&&p.ports.length?tab(-.5):null
     let outline=body
     const bores=[],paths=[],targets=[]
     for(const [i,q] of p.ports.entries()){
       const length=q.side%2?l:w
-      if(Math.min(q.pos,100-q.pos)*length/100<b+tolerance+Math.max(9,p.radius) ||
+      if(Math.min(q.pos,100-q.pos)*length/100<b+(gate?p.radius:tolerance+Math.max(9,p.radius)) ||
         p.ports.slice(0,i).some(t=>t.side===q.side&&Math.abs(q.pos-t.pos)*length/100<2*(b+tolerance)+p.minimum))
         warnings.push(`La puerta ${i+1} se solapa con una esquina u otra puerta.`)
       const reach=((q.side%2?w-aw:l-al)/2)+4
       const pt=position(p,q)
       if(gate){
         const center=gateCenter(p,q)
+        outline=union([outline,place(housing,q)])
         bores.push(shift(cylinder(floor,h+1,a+p.radial),[...center,0]))
-        frameHoles.push(shift(keep(C.circle(stem+p.radial,64)),center))
-        // Two screw-on straps span the seam, one on either side of the rotor.
-        const direction=[1,-1,-1,1][q.side]
         for(const sign of [-1,1]){
-          const offset=sign*(a+5)
-          screws.push(q.side%2?[pt[0]+direction*4.5,pt[1]+offset]:[pt[0]+offset,pt[1]-direction*4.5])
+          for(const y of [anchor,bolt])bores.push(shift(cylinder(0,h+1,p.hole/2),[...atPort(p,q,sign*lug,y),0]))
         }
       }else{
         outline=q.male?union([outline,place(tongue,q)]):cut(outline,place(socket(g),q))
@@ -161,18 +188,25 @@ export function build(lib,p,extras=false){
     output('base',cut(base,combine(cuts)))
     const panel=rect(sw,sl)
     output('panel',fill(panel,0,p.sheet))
-    const rim=cut(cut(outline,holes((p.hole+.7)/2)),round(sw-3,sl-3,3))
-    output('frame',fill(frameHoles.length?cut(rim,union(frameHoles)):rim,0,p.frame))
-    if(gate){
-      // The shoulder stays captive under the frame. The grip fits through its opening.
-      const shoulder=h-floor-p.axial,top=h-floor+p.frame+.4
+    const rim=cut(cut(gate?body:outline,holes((p.hole+.7)/2)),round(sw-3,sl-3,3))
+    output('frame',fill(rim,0,p.frame))
+    if(gate&&p.ports.length){
+      const shoulder=h-floor-p.axial,top=h-floor+retainer+.4
       const rotor=combine([cylinder(0,shoulder,a),cylinder(shoulder,top,stem),
         fill(round(2.6,2*stem-1.2,.7),top,p.grip)])
       const valve=cut(rotor,fill(rect(passage,width+2),sill,opening))
       output('gate',valve)
+      const capHoles=[shift(keep(C.circle(stem+p.radial,64)),[0,axis])]
+      const slots=[]
+      for(const x of [-lug,lug]){
+        for(const y of [anchor,bolt])capHoles.push(disk([x,y],(p.hole+.7)/2))
+        slots.push(shift(round(7,14,.9),[x,d]))
+      }
+      const keeper=fill(cut(tab(.25),union(capHoles)),0,retainer)
+      output('retainer',cut(keeper,fill(union(slots),retainer-plate,plate+1)))
+      const strap=cut(round(6.5,13.4,1.3),union([-3.5,3.5].map(y=>disk([0,y],(p.hole+.7)/2))))
+      output('bridge',fill(strap,0,plate))
       if(extras){
-        const strap=cut(round(8,17,2),union([-4.5,4.5].map(y=>disk([0,y],(p.hole+.7)/2))))
-        output('bridge',fill(strap,0,p.frame))
         const tests=[shift(valve,[0,width+6,0])]
         for(const [i,gap] of samples.entries()){
           const ring=cut(cylinder(0,5,a+2.5),cylinder(-1,6,a+gap))
@@ -180,19 +214,24 @@ export function build(lib,p,extras=false){
         }
         output('calibration',combine(tests))
       }
-    }else if(extras){
+    }else if(!gate){
       const block=shift(rect(2*b+6,d+3),[0,-(d+3)/2])
       const plug=union([shift(rect(2*b+6,3),[0,-1.5]),tongue])
       output('plug',fill(plug,0,h))
       output('cap',fill(cut(block,socket(g)),0,h))
-      const tests=[]
-      for(let i=0;i<5;i++){
-        const x=i*(2*b+10)
-        const female=fill(cut(block,socket((i+2)/20)),0,6)
-        tests.push(shift(female,[x,0,0]),shift(fill(plug,0,6),[x,6,0]))
+      if(extras){
+        const tests=[]
+        for(const [i,gap] of samples.entries()){
+          const x=i*(2*b+10)
+          const female=fill(cut(block,socket(gap)),0,6)
+          tests.push(shift(female,[x,0,0]),shift(fill(plug,0,6),[x,6,0]))
+        }
+        output('calibration',combine(tests))
       }
-      output('calibration',keep(M.union(tests)))
     }
+    // Nominal hardware envelope for inspection only; no printable screw export.
+    const screwLength=Math.min(10,h+Math.min(p.frame,retainer)-1)
+    output('screw',combine([cylinder(0,screwLength,p.hole/2),cylinder(screwLength,screwLength+2.2,(p.hole+3.2)/2)]))
     return {parts,warnings,polygons:interior.toPolygons()}
   }finally{for(const r of resources.reverse())if(!r.isDeleted())r.delete()}
 }

@@ -1,7 +1,8 @@
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {STLExporter} from 'three/addons/exporters/STLExporter.js'
-import {position,joint,gateCenter,sheetSize} from './model.js'
+import {position,joint,gateLayout,sheetSize} from './model.js'
+import {assembly} from './assembly.js'
 
 function geometry({vertices,indices}){
   const geo=new T.BufferGeometry()
@@ -42,6 +43,8 @@ export function viewport(host){
   const model=new T.Group()
   scene.add(ground,light,ambient,model)
   let w,h,p,flat=false,measure=true,covered=false
+  let layout='',grid=false,special=false,options,meshes,labels=[],size,center
+  const labelLayer=document.querySelector('#labels')
   function project(x,y,z=0){
     const pt=new T.Vector3(x,y,z).project(camera)
     return [(pt.x+1)*w/2,(1-pt.y)*h/2]
@@ -59,6 +62,11 @@ export function viewport(host){
   function render(){
     if(!p||!w)return
     renderer.render(scene,camera)
+    for(const {node,x,y} of labels){
+      const [left,top]=project(x,y)
+      node.style.left=`${left}px`
+      node.style.top=`${top}px`
+    }
     const x=p.width/2,y=p.length/2,sx=camera.position.x>=orbit.target.x?1:-1,sy=camera.position.y<=orbit.target.y?1:-1
     document.querySelector('#dimensions').innerHTML=measure?
       dimension(project(-x,-sy*y),project(x,-sy*y),p.width,sy)+
@@ -67,17 +75,17 @@ export function viewport(host){
     if(label)label.textContent=Math.round(camera.zoom*100)+'%'
     const [cx,cy]=project(0,0)
     const scale=w*camera.zoom/(2*camera.right)
-    if(flat&&!covered){
+    if(flat&&!covered&&!special){
       const {depth:d,passage,gate}=joint(p)
       document.querySelector('#dimensions').innerHTML+=p.ports.map(port=>{
         const [px,py]=project(...position(p,port))
         const depth=port.male?d:-d
         const reach=(p.width-sheetSize(p)[0])/2+p.wall+3
         if(gate){
-          const cy=(p.rotor/2+2.5)*scale
+          const cy=-gateLayout(p).axis*scale
           const gap=port.closed?p.rotor*scale/2:0
           return `<g transform="translate(${px} ${py}) rotate(${port.side*90})">
-            <path d="M0 0V${cy-gap}M0 ${cy+gap}V${reach*scale}" stroke="#43290b" stroke-opacity=".28" stroke-width="${passage*scale}"/>
+            <path d="M0 ${-d*scale}V${cy-gap}M0 ${cy+gap}V${reach*scale}" stroke="#43290b" stroke-opacity=".28" stroke-width="${passage*scale}"/>
             <circle cy="${cy}" r="${p.rotor*scale/2}" fill="none" stroke="#674522" stroke-dasharray="4 3"/></g>`
         }
         return `<g transform="translate(${px} ${py}) rotate(${port.side*90})">
@@ -99,8 +107,10 @@ export function viewport(host){
     const {width:x,length:y}=p
     const padding=w<600?94:185
     const d=joint(p).depth
-    const scale=flat?Math.min((w-padding)/(x+d*2),(h-200)/(y+d*2)):
-      Math.min((w-padding)/(.85*x+.54*y),(h-165)/(.4*x+.63*y+p.height))
+    const scale=grid?Math.min((w-52)/size.x,(h-170)/size.y):
+      special?Math.min((w-padding)/(.86*size.x+.55*size.y),(h-168)/(.41*size.x+.64*size.y+.73*size.z)):
+      flat?Math.min((w-padding)/(x+d*2),(h-200)/(y+d*2)):
+      Math.min((w-padding)/(.85*x+.54*y+2*d),(h-165)/(.4*x+.63*y+p.height+2*d))
     const k=2*Math.max(.2,scale)
     Object.assign(camera,{left:-w/k,right:w/k,bottom:-h/k,top:h/k})
     camera.updateProjectionMatrix()
@@ -108,63 +118,123 @@ export function viewport(host){
   }
   function reset(){
     camera.zoom=1
-    orbit.target.set(0,0,p.height/2)
-    camera.position.copy(orbit.target).add(flat?new T.Vector3(0,-.001,420):new T.Vector3(175,-282,338))
+    if(special)orbit.target.copy(center)
+    else orbit.target.set(0,0,p.height/2)
+    camera.position.copy(orbit.target).add(flat||grid?new T.Vector3(0,-.001,1300):new T.Vector3(525,-846,1014))
     orbit.update()
     resize()
   }
-  function set(data,parts,isFlat,lid,tool,showDimensions){
-    const fit=!p||flat!==isFlat
-    p=data;flat=isFlat;measure=showDimensions;covered=lid
-    ground.visible=!flat
+  function set(data,parts,isFlat,lid,tool,showDimensions,state){
+    options=state;meshes=parts
+    const {mode,solo,hidden,highlight,items,partner,connection}=state
+    const spread=mode==='explode'?state.spread:0
+    const columns=host.clientWidth<620?2:3
+    const next=[mode,isFlat,solo,connection,columns,items.length,!!parts].join(':')
+    const fit=layout!==next
+    layout=next
+    p=data;flat=isFlat;covered=lid
+    grid=mode==='parts'&&!solo&&!!parts
+    special=!!parts&&(grid||!!solo||mode==='explode'||!!partner)
+    measure=showDimensions&&!special
+    ground.visible=!flat&&!grid&&!solo
     orbit.enabled=tool==='select'||tool==='pan'
-    orbit.enableRotate=!flat
-    orbit.mouseButtons.LEFT=tool==='pan'||flat?T.MOUSE.PAN:T.MOUSE.ROTATE
+    orbit.enableRotate=!flat&&!grid
+    orbit.mouseButtons.LEFT=tool==='pan'||flat||grid?T.MOUSE.PAN:T.MOUSE.ROTATE
     host.style.cursor=orbit.enabled?'grab':'crosshair'
+    labels=[]
+    labelLayer.replaceChildren()
     for(const obj of [...model.children]){
-      obj.geometry.dispose();obj.material.dispose();model.remove(obj)
+      obj.traverse(child=>{child.geometry?.dispose();child.material?.dispose()})
+      model.remove(obj)
     }
-    const bound=Math.max(p.width,p.length)*.8+10
-    Object.assign(light.shadow.camera,{left:-bound,right:bound,top:bound,bottom:-bound,far:700})
-    light.shadow.camera.updateProjectionMatrix()
-    function add(key,z,clear=false,port=null){
-      const geo=geometry(parts[key]).toNonIndexed()
+    function add(source,{key,x=0,y=0,z=0,angle=0,closed=false},parent=model){
+      if(!source[key]||(!solo&&hidden.has(key)))return
+      const clear=key==='panel'&&p.cover==='Clear'
+      const geo=geometry(source[key]).toNonIndexed()
       geo.computeVertexNormals()
       const pos=geo.attributes.position,colors=[]
+      const palette={gate:closed?0xc45636:0x338672,frame:0xd29b50,retainer:0xe1a558,
+        screw:0xadb4bf,bridge:0x447fc4,panel:clear?0x85c7dc:0xf4bf73}
       for(let i=0;i<pos.count;i++){
         const height=pos.getZ(i)
         const floor=key==='base'&&Math.abs(height-p.floor)<.001
-        const color=new T.Color(port?(port.closed?0xc45636:0x338672):clear?0xa9dce1:key==='frame'?0xd29b50:floor?0xbd803e:0xf4bf73)
+        const color=new T.Color(palette[key]??(floor?0xbd803e:0xf4bf73))
         if(geo.attributes.normal.getZ(i)<.1)color.multiplyScalar(.62+.27*height/p.height)
         colors.push(color.r,color.g,color.b)
       }
       geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-      const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,roughness:.83,transparent:clear,opacity:clear?.33:1}))
-      mesh.position.z=z
-      if(port){
-        mesh.position.set(...gateCenter(p,port),z)
-        mesh.rotation.z=(-port.side+(port.closed?1:0))*Math.PI/2
-      }
+      const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,roughness:key==='screw'?.42:.83,
+        metalness:key==='screw'?.42:0,transparent:clear,opacity:clear?.42:1,
+        emissive:key===highlight?0x946000:0}))
+      mesh.position.set(x,y,z)
+      mesh.rotation.z=angle*Math.PI/180
       mesh.castShadow=!clear
       mesh.receiveShadow=true
-      model.add(mesh)
-      if(!clear){
-        const edge=new T.LineSegments(new T.EdgesGeometry(geo,38),new T.LineBasicMaterial({color:0x754112,transparent:true,opacity:.32}))
-        edge.position.copy(mesh.position)
-        edge.rotation.copy(mesh.rotation)
-        model.add(edge)
+      parent.add(mesh)
+      if(key!=='screw'){
+        const edge=new T.LineSegments(new T.EdgesGeometry(geo,38),new T.LineBasicMaterial({color:clear?0x286b83:0x583619,transparent:true,opacity:clear?.65:.32}))
+        mesh.add(edge)
       }
     }
-    if(parts){
-      add('base',0)
-      if(parts.gate)for(const port of p.ports)add('gate',p.floor,false,port)
-      if(lid){add('panel',p.height-p.sheet,p.cover==='Clear');add('frame',p.height)}
+    if(parts&&solo){
+      add(parts,{key:solo})
+    }else if(grid){
+      const visible=items.filter(item=>!hidden.has(item.key))
+      const rows=Math.max(1,Math.ceil(visible.length/columns))
+      size=new T.Vector3(columns*116,rows*96,80)
+      center=new T.Vector3()
+      visible.forEach((item,i)=>{
+        const group=new T.Group()
+        const x=(i%columns-(columns-1)/2)*116,y=((rows-1)/2-Math.floor(i/columns))*96
+        group.position.set(x,y+9,0)
+        group.rotation.set(-.65,0,-.42)
+        group.scale.setScalar(79/Math.hypot(...item.size))
+        const [cx,cy,cz]=item.center
+        add(parts,{key:item.key,x:-cx,y:-cy,z:-cz},group)
+        model.add(group)
+        const node=document.createElement('button')
+        node.dataset.action='solo:'+item.key
+        node.textContent=`${item.name} ×${item.count}`
+        node.title='Aislar pieza'
+        labelLayer.append(node)
+        labels.push({node,x,y:y-33})
+      })
+    }else if(parts){
+      const cover=lid||special
+      const closures=mode==='explode'||state.closures
+      for(const row of assembly(p,parts,{cover,spread,connection,closures}))add(parts,row)
+      if(partner){
+        const [dx,dy]=partner.shift
+        for(const row of assembly(partner.project,partner.parts,{cover,spread})){
+          add(partner.parts,{...row,x:row.x+dx,y:row.y+dy})
+        }
+      }
     }
+    if(!grid){
+      const box=new T.Box3().setFromObject(model)
+      size=box.getSize(new T.Vector3())
+      center=box.getCenter(new T.Vector3())
+      if(box.isEmpty()){size.set(p.width,p.length,p.height);center.set(0,0,p.height/2)}
+    }
+    const bound=Math.max(size.x,size.y,size.z,10)*1.5+10
+    light.position.set(-110,-130,260).multiplyScalar(Math.max(1,bound/200))
+    Object.assign(light.shadow.camera,{left:-bound,right:bound,top:bound,bottom:-bound,far:bound*4+700})
+    light.shadow.camera.updateProjectionMatrix()
     if(fit)reset()
-    else resize()
+    else{
+      if(special&&!grid){
+        camera.position.add(center.clone().sub(orbit.target))
+        orbit.target.copy(center)
+        orbit.update()
+      }
+      resize()
+    }
   }
   orbit.addEventListener('change',render)
-  new ResizeObserver(resize).observe(host)
+  new ResizeObserver(()=>{
+    if(grid)set(p,meshes,flat,covered,'select',false,options)
+    else resize()
+  }).observe(host)
   return {set,reset,project,zoom(f){
     camera.zoom=T.MathUtils.clamp(camera.zoom*f,.3,6)
     camera.updateProjectionMatrix();render()
