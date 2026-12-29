@@ -153,11 +153,18 @@ function partList(){
     <p>${mode==='parts'?'Una muestra por tipo, a escalas distintas. Pulsa su nombre para aislarla.':'Pulsa el nombre para resaltar la pieza o el icono de enfoque para aislarla.'}</p>
     ${reset}${cards}`
 }
+function applyTheme(){
+  document.body.classList.toggle('dark',dark)
+  const toggle=$('#theme'),label=dark?'Usar tema claro':'Usar tema oscuro'
+  toggle.title=label
+  toggle.setAttribute('aria-label',label)
+  toggle.innerHTML=icon(dark?'Sun':'Moon')
+  paint()
+}
 function ui(){
   prepareDisplay()
   const {mode,solo}=display
   const inspecting=mode==='parts'||mode==='explode'
-  document.body.classList.toggle('dark',dark)
   $('#project').innerHTML=button('project','','Menú del proyecto',`<span>${escape(p.name)}</span>${icon('ChevronDown')}`)
   $('#history').innerHTML=button('undo','Undo2','Deshacer','','',!undo.length)+button('redo','Redo2','Rehacer','','',!redo.length)
   $('#actions').innerHTML=button('settings','Settings','Ajustes')+button('save','Save','Guardar módulo JSON','<span>Guardar módulo</span>','save')+button('export','Download','Exportar módulo','Exportar','primary')+button('inspector','PanelRight','Mostrar u ocultar propiedades','','mobile')
@@ -224,8 +231,7 @@ function settings(){
   modal('Ajustes',`<h3>Bambu Lab A1</h3>${list(printer)}<h3>Puertas</h3>${connectorSelector()}${list(gate?gateFields:dovetail)}
     ${gate?`<p>Diámetro del alojamiento: ${number(p.rotor+2*p.radial)} mm. La palanca indica la dirección del paso.</p>`:''}
     <h3>Tornillos del marco</h3>${field('hole')}<p>Orificio del marco: ${number(p.hole+.7)} mm. Prueba los tornillos antes del montaje.</p>`+
-  button('preset','Save','Guardar valores predeterminados','Usar en proyectos nuevos','wide')+
-  button('theme',dark?'Sun':'Moon','Cambiar tema',dark?'Tema claro':'Tema oscuro','wide'))
+  button('preset','Save','Guardar valores predeterminados','Usar en proyectos nuevos','wide'))
 }
 const issues=()=>result.warnings.map(t=>`<p class="error">${escape(t)}</p>`).join('')
 function exportsMenu(){
@@ -250,7 +256,6 @@ function action(id){
     case 'save':dialog.close();return download('proyecto.json',JSON.stringify(p,null,2))
     case 'settings':return settings()
     case 'preset':localStorage.defaults=JSON.stringify(Object.fromEntries(profile.map(k=>[k,p[k]])));dialog.close();return
-    case 'theme':dark=!dark;localStorage.theme=dark?'dark':'light';settings();break
     case 'close':return dialog.close()
     case 'checks':return modal('Comprobación de geometría',issues()||'<p>La malla y la distribución han superado las comprobaciones. Imprime las piezas de calibración y verifica las holguras antes de usar el módulo.</p>')
     case 'export':return exportsMenu()
@@ -399,16 +404,17 @@ function defaults(){
   return localStorage.defaults?parseProject(JSON.stringify({...data,integratedFrame:false,...JSON.parse(localStorage.defaults)})):data
 }
 async function start(){
+  applyTheme()
+  $('#theme').addEventListener('click',()=>{
+    dark=!dark
+    localStorage.theme=dark?'dark':'light'
+    applyTheme()
+  })
   $('#hint').textContent='Cargando el editor…'
   lib=await Module({locateFile:()=>url})
   lib.setup()
   view=viewport(host)
-  document.body.classList.toggle('dark',dark)
   farm=farmWorkspace({lib,view,parse:parseProject,button,paint,modal,defaults,
-    theme(){
-      dark=!dark;localStorage.theme=dark?'dark':'light'
-      document.body.classList.toggle('dark',dark)
-    },
     edit(data){
       p=data;undo.length=redo.length=0;display.connection=-1;lid=false
       setMode('3d');rebuild()

@@ -10,7 +10,7 @@
 .moduleRow span{min-width:0;overflow-wrap:anywhere}
 .moduleRow em,.farmDoor em{display:block;font-size:11px;font-style:normal;font-weight:550;color:var(--muted);margin-top:3px}
 .moduleRow small{margin-left:auto}
-.moduleRow.related{box-shadow:inset 3px 0 #518eaa;background:var(--control)}
+.moduleRow.related{background:var(--control)}
 .moduleRow.selected em{color:inherit}
 .farmName{height:36px;border:1px solid var(--border);background:var(--control);padding:0 10px;border-radius:7px}
 .farmDoor{display:flex;align-items:center;gap:3px;border-top:1px solid var(--line);padding-top:10px;font-size:13px;font-weight:650}
@@ -55,18 +55,22 @@
 }
 @media(max-width:820px){
   .farm main{grid-template-columns:minmax(0,1fr)}
+  header strong abbr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   #switch button.selected{display:none}
   .farm footer span:nth-child(3){display:none}
   #switch{margin-left:auto}
   #actions{margin-left:0}
 }
 @media(max-width:600px){
-  header strong svg{display:none}
+  header{width:100vw;gap:4px}
+  header strong svg{width:28px;height:28px}
   #switch{padding:0}
   #switch button{font-size:11px;padding:0 4px}
-  #actions button:first-child{display:none}
+  #actions [data-action="settings"]{display:none}
+  #theme{flex:none;padding:0 6px}
   #project span{max-width:18vw}
   #project{min-width:0}
+  #project button{max-width:100%;gap:4px;padding:0 4px}
   .farm #mode button{padding:0 7px}
   .farm #hint{max-width:92%;font-size:11px}
   .farm footer{gap:2px}

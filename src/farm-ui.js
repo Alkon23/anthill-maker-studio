@@ -7,7 +7,7 @@ const num=v=>v.toLocaleString('es',{maximumFractionDigits:2})
 const plural=(n,text)=>`${n} ${text}${n===1?'':'s'}`
 const clone=structuredClone
 
-export function farmWorkspace({lib,view,parse,button,paint,modal,edit,theme,defaults}){
+export function farmWorkspace({lib,view,parse,button,paint,modal,edit,defaults}){
   const map=$('#farm-map'),cache=new Map(),history=[],future=[]
   const btn=(id,glyph,title,text='',cls='',disabled=false)=>button('farm:'+id,glyph,title,text,cls,disabled)
   let project,selected,models,report,items,active=true,saved=true,pending='',drag=null,lastClick=null,editStart
@@ -133,7 +133,7 @@ export function farmWorkspace({lib,view,parse,button,paint,modal,edit,theme,defa
     $('#switch').innerHTML=btn('home','Waypoints','Hormiguero','Hormiguero','selected')+btn('edit','Box','Editar módulo','Módulo')
     $('#project').innerHTML=btn('project','','Menú del proyecto',`<span>${safe(project.name)}</span> ▾`)
     $('#history').innerHTML=btn('undo','Undo2','Deshacer','','',!history.length)+btn('redo','Redo2','Rehacer','','',!future.length)
-    $('#actions').innerHTML=btn('theme','Sun','Cambiar tema')+btn('save','Save','Guardar proyecto','<span>Guardar</span>','save')+btn('export','Download','Exportar hormiguero','Exportar','primary')+btn('inspector','PanelRight','Propiedades','','mobile')
+    $('#actions').innerHTML=btn('save','Save','Guardar proyecto','<span>Guardar</span>','save')+btn('export','Download','Exportar hormiguero','Exportar','primary')+btn('inspector','PanelRight','Propiedades','','mobile')
     $('#mode').innerHTML=[['2d','Grid2x2','2D'],['3d','Box','3D'],['explode','Layers','Despiece'],['parts','Shapes','Piezas']].map(([id,g,t])=>btn(id,g,t,t,id===mode?'selected':'')).join('')
     $('#tools').hidden=!flat
     $('#tools').innerHTML=btn('select','MousePointer2','Seleccionar','',hand?'':'selected')+btn('pan','Hand','Desplazar','',hand?'selected':'')+'<hr>'+btn('rotate','RotateCcw','Girar 90°')+btn('duplicate','Box','Duplicar')+btn('add','Plus','Añadir módulo')
@@ -224,7 +224,6 @@ export function farmWorkspace({lib,view,parse,button,paint,modal,edit,theme,defa
     switch(cmd){
       case 'home':return back()
       case 'edit':return editModule()
-      case 'theme':theme();break
       case 'inspector':document.body.classList.toggle('expanded');return
       case 'list':return modal('Módulos',moduleList())
       case 'project':return modal('Hormiguero',`<input id="name" maxlength="60" aria-label="Nombre del hormiguero" value="${safe(project.name)}">`+
