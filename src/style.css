@@ -21,7 +21,12 @@ button.selected{background:var(--selected);color:var(--accent)}
 :focus-visible,.value:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 svg{flex:none}
 header{background:#24251f;color:#faf9f5;padding:0 24px;gap:20px}
-strong{font-size:23px;font-weight:780;letter-spacing:-1px;gap:6px}
+header strong{font-size:19px;font-weight:780;letter-spacing:-.6px;gap:6px;white-space:nowrap}
+header strong abbr{display:none;text-decoration:none}
+@media(max-width:1300px){
+  header strong span{display:none}
+  header strong abbr{display:inline}
+}
 strong svg{color:#e7b83d}
 header button{color:#efeee8;height:38px}
 header button:hover{background:#373831}
@@ -128,7 +133,6 @@ dialog p{margin:12px 0}
 }
 @media(max-width:600px){
   body{grid-template-rows:58px 1fr 34px}
-  strong{font-size:0}
   header{gap:2px;padding:0 6px}
   #project{padding:0;border:0}
   #project button{gap:3px;padding:4px;font-size:12px}

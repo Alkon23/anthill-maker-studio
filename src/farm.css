@@ -51,7 +51,7 @@
 @media(max-width:900px){
   #history{display:none}
   #actions .save{display:none}
-  header strong{font-size:0}
+  header strong{font-size:16px}
 }
 @media(max-width:820px){
   .farm main{grid-template-columns:minmax(0,1fr)}
@@ -61,6 +61,7 @@
   #actions{margin-left:0}
 }
 @media(max-width:600px){
+  header strong svg{display:none}
   #switch{padding:0}
   #switch button{font-size:11px;padding:0 4px}
   #actions button:first-child{display:none}

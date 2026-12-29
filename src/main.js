@@ -344,7 +344,7 @@ $('#file').onchange=async e=>{
     if(farm.active)farm.load(JSON.parse(text),e.target.dataset.import==='module')
     else{const imported=parseProject(text);change(()=>p=imported)}
   }
-  catch{modal('No se pudo abrir el proyecto','Selecciona un archivo JSON válido de Formic.')}
+  catch{modal('No se pudo abrir el proyecto','Selecciona un archivo JSON válido de Anthill Maker Studio (AMS).')}
   e.target.value=''
 }
 document.onkeydown=e=>{
