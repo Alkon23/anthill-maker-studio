@@ -7,6 +7,8 @@ import {createIcons,Box,Settings,Download,ChevronDown,ChevronUp,Undo2,Redo2,Save
 import {build,initial,position,sheetSize,sides,fitDefaults,joint,gateCenter,samples,footprint} from './model'
 import {inventory,companion} from './assembly'
 import {viewport,stl} from './view'
+import {farmWorkspace} from './farm-ui'
+import './farm.css'
 
 const icons={Box,Settings,Download,ChevronDown,ChevronUp,Undo2,Redo2,Save,FolderOpen,Plus,Minus,Maximize,MousePointer2,Hand,Brush,Eraser,Plug,Axis3d,Grid2x2,Ruler,Layers,SlidersHorizontal,Shuffle,Printer,CircleCheck,TriangleAlert,Trash2,X,Sun,Moon,PenLine,FilePlus,Eye,EyeOff,Route,Shapes,Move3d,RotateCcw,FileJson,Scan,PanelRight,SquareDashed,Mouse,Waypoints}
 const $=s=>document.querySelector(s)
@@ -58,7 +60,7 @@ try{
   if(localStorage.formic)p=parseProject(localStorage.formic)
 }catch{}
 const undo=[],redo=[],open=new Set(['Body','Interior'])
-let flat=false,lid=false,measure=true,tool='select',result,lib,view,stroke,drag,saved=true
+let flat=false,lid=false,measure=true,tool='select',result,lib,view,stroke,drag,saved=true,farm
 const display={mode:'3d',spread:24,connection:-1,hidden:new Set(),solo:'',highlight:'',closures:false,items:[]}
 function setMode(mode){
   flat=mode==='2d'
@@ -158,7 +160,7 @@ function ui(){
   document.body.classList.toggle('dark',dark)
   $('#project').innerHTML=button('project','','Menú del proyecto',`<span>${escape(p.name)}</span>${icon('ChevronDown')}`)
   $('#history').innerHTML=button('undo','Undo2','Deshacer','','',!undo.length)+button('redo','Redo2','Rehacer','','',!redo.length)
-  $('#actions').innerHTML=button('settings','Settings','Ajustes')+button('save','Save','Guardar proyecto','<span>Guardar</span>','save')+button('export','Download','Exportar','Exportar','primary')+button('inspector','PanelRight','Mostrar u ocultar propiedades','','mobile')
+  $('#actions').innerHTML=button('settings','Settings','Ajustes')+button('save','Save','Guardar módulo JSON','<span>Guardar módulo</span>','save')+button('export','Download','Exportar módulo','Exportar','primary')+button('inspector','PanelRight','Mostrar u ocultar propiedades','','mobile')
   $('#mode').innerHTML=[['2d','Grid2x2','2D'],['3d','Box','3D'],['explode','Layers','Despiece'],['parts','Shapes','Piezas']].map(([key,glyph,text])=>button(key,glyph,text,text,selected(key===mode))).join('')
   $('#tools').innerHTML=[['select','MousePointer2','Seleccionar o girar'],['pan','Hand','Desplazar'],['brush','Brush','Dibujar cámara'],['tunnel','Route','Dibujar túnel'],['erase','Eraser','Borrar'],['doors','Plug','Colocar o mover puertas']].map(([id,g,t],i)=>(i===2||i===5?'<hr>':'')+button(id,g,t,'',selected(tool===id))).join('')
   $('#display').innerHTML=button('measure','Ruler','Mostrar u ocultar medidas','',selected(measure))+button('lid','Layers','Mostrar u ocultar tapa','',selected(lid))
@@ -197,7 +199,7 @@ function ui(){
 }
 function rebuild(){
   try{result=build(lib,p)}catch(e){result={warnings:[e.message||'Dimensiones no válidas']}}
-  try{localStorage.formic=JSON.stringify(p);saved=true}catch{saved=false}
+  saved=farm.sync(p)
   ui()
 }
 function change(fn){
@@ -234,17 +236,16 @@ function exportsMenu(){
   `<p>Holguras de calibración de izquierda a derecha: ${samples.map(number).join(' · ')} mm. Mantén ese orden en el laminador.</p>${gate?'<p>Coloca la tapa y los rotores antes de fijar el marco con los cuatro tornillos de las esquinas. Atornilla las dos pletinas en los rebajes de la unión. Cierra ambas compuertas antes de separar los módulos. Retira las pletinas antes de levantar el marco, que también sujeta los rotores.</p>':''}<p>Este diseño no incluye rejillas de ventilación. Comprueba el encaje, la ventilación, la humedad y las posibles vías de escape antes de introducir hormigas.</p>`)
 }
 function action(id){
+  if(id.startsWith('farm:'))return farm.action(id.slice(5))
+  if(farm.active&&id!=='close')return farm.action(id)
   const [cmd,arg]=id.split(':')
   const q=p.ports[+arg]
   switch(cmd){
     case 'toggle':open.has(arg)?open.delete(arg):open.add(arg);break
     case 'inspector':document.body.classList.toggle('expanded');return
-    case 'project':return modal('Proyecto',`<input id="name" aria-label="Nombre del proyecto" maxlength="60" value="${escape(p.name)}">`+button('rename','PenLine','Cambiar nombre','Cambiar nombre','wide')+button('new','FilePlus','Nuevo proyecto','Nuevo proyecto','wide')+button('load','FolderOpen','Abrir proyecto','Abrir proyecto JSON','wide')+button('save','FileJson','Guardar proyecto','Guardar proyecto JSON','wide'))
+    case 'project':return modal('Diseño del módulo',`<input id="name" aria-label="Nombre del diseño" maxlength="60" value="${escape(p.name)}">`+button('rename','PenLine','Cambiar nombre','Cambiar nombre','wide')+button('new','FilePlus','Restablecer diseño','Restablecer diseño','wide')+button('load','FolderOpen','Reemplazar módulo','Reemplazar con módulo JSON','wide')+button('save','FileJson','Guardar módulo','Guardar módulo JSON','wide'))
     case 'rename':dialog.close();return change(()=>p.name=$('#name').value.trim()||'Sin título')
-    case 'new':dialog.close();return change(()=>{
-      p=structuredClone(initial)
-      if(localStorage.defaults)p=parseProject(JSON.stringify({...p,integratedFrame:false,...JSON.parse(localStorage.defaults)}))
-    })
+    case 'new':dialog.close();return change(()=>p=defaults())
     case 'load':dialog.close();return $('#file').click()
     case 'save':dialog.close();return download('proyecto.json',JSON.stringify(p,null,2))
     case 'settings':return settings()
@@ -302,15 +303,17 @@ function action(id){
 }
 document.addEventListener('click',e=>{
   const btn=e.target.closest('button')
-  if(btn)action(btn.dataset.action)
+  if(btn?.dataset.action)action(btn.dataset.action)
 })
 document.addEventListener('input',e=>{
+  if(e.target.dataset.farm==='spread')return farm.input(e.target)
   if(e.target.id!=='spread')return
   display.spread=+e.target.value
   view.set(p,result.parts,flat,lid,tool,measure,display)
 })
 document.addEventListener('change',e=>{
   const el=e.target,{key,side,pos}=el.dataset
+  if(el.dataset.farm)return farm.input(el)
   if(el.hasAttribute('data-join')){
     if(flat||display.mode==='parts')setMode('3d')
     display.solo=''
@@ -336,7 +339,11 @@ document.addEventListener('change',e=>{
   if(pos!==undefined)change(()=>p.ports[pos].pos=Math.min(100,Math.max(0,+el.value)))
 })
 $('#file').onchange=async e=>{
-  try{const imported=parseProject(await e.target.files[0].text());change(()=>p=imported)}
+  try{
+    const text=await e.target.files[0].text()
+    if(farm.active)farm.load(JSON.parse(text),e.target.dataset.import==='module')
+    else{const imported=parseProject(text);change(()=>p=imported)}
+  }
   catch{modal('No se pudo abrir el proyecto','Selecciona un archivo JSON válido de Formic.')}
   e.target.value=''
 }
@@ -387,11 +394,25 @@ host.onpointerup=()=>{
   })
 }
 host.onpointercancel=()=>{stroke=drag=null;ui()}
+function defaults(){
+  const data=structuredClone(initial)
+  return localStorage.defaults?parseProject(JSON.stringify({...data,integratedFrame:false,...JSON.parse(localStorage.defaults)})):data
+}
 async function start(){
   $('#hint').textContent='Cargando el editor…'
   lib=await Module({locateFile:()=>url})
   lib.setup()
   view=viewport(host)
-  rebuild()
+  document.body.classList.toggle('dark',dark)
+  farm=farmWorkspace({lib,view,parse:parseProject,button,paint,modal,defaults,
+    theme(){
+      dark=!dark;localStorage.theme=dark?'dark':'light'
+      document.body.classList.toggle('dark',dark)
+    },
+    edit(data){
+      p=data;undo.length=redo.length=0;display.connection=-1;lid=false
+      setMode('3d');rebuild()
+    }})
+  farm.start(p)
 }
 start().catch(e=>{console.error(e);$('#hint').textContent='No se pudo iniciar el editor. Comprueba la compatibilidad con WebGL 2 y vuelve a cargar la página.'})

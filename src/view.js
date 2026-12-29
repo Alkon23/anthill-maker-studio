@@ -129,12 +129,12 @@ export function viewport(host){
     const {mode,solo,hidden,highlight,items,partner,connection}=state
     const spread=mode==='explode'?state.spread:0
     const columns=host.clientWidth<620?2:3
-    const next=[mode,isFlat,solo,connection,columns,items.length,!!parts].join(':')
+    const next=[state.farm?'farm':'module',mode,isFlat,solo,connection,columns,items.length,!!parts].join(':')
     const fit=layout!==next
     layout=next
     p=data;flat=isFlat;covered=lid
     grid=mode==='parts'&&!solo&&!!parts
-    special=!!parts&&(grid||!!solo||mode==='explode'||!!partner)
+    special=!!parts&&(state.farm||grid||!!solo||mode==='explode'||!!partner)
     measure=showDimensions&&!special
     ground.visible=!flat&&!grid&&!solo
     orbit.enabled=tool==='select'||tool==='pan'
@@ -147,9 +147,12 @@ export function viewport(host){
       obj.traverse(child=>{child.geometry?.dispose();child.material?.dispose()})
       model.remove(obj)
     }
-    function add(source,{key,x=0,y=0,z=0,angle=0,closed=false},parent=model){
+    function add(source,{key,x=0,y=0,z=0,angle=0,closed=false,p:design,id},parent=model){
       if(!source[key]||(!solo&&hidden.has(key)))return
-      const clear=key==='panel'&&p.cover==='Clear'
+      const item=state.farm&&(grid||solo)?items.find(it=>it.key===key):null
+      const kind=item?.kind||key
+      const material=design||item?.p||p
+      const clear=kind==='panel'&&material.cover==='Clear'
       const geo=geometry(source[key]).toNonIndexed()
       geo.computeVertexNormals()
       const pos=geo.attributes.position,colors=[]
@@ -157,21 +160,21 @@ export function viewport(host){
         screw:0xadb4bf,bridge:0x447fc4,panel:clear?0x85c7dc:0xf4bf73}
       for(let i=0;i<pos.count;i++){
         const height=pos.getZ(i)
-        const floor=key==='base'&&Math.abs(height-p.floor)<.001
-        const color=new T.Color(palette[key]??(floor?0xbd803e:0xf4bf73))
-        if(geo.attributes.normal.getZ(i)<.1)color.multiplyScalar(.62+.27*height/p.height)
+        const floor=kind==='base'&&Math.abs(height-material.floor)<.001
+        const color=new T.Color(palette[kind]??(floor?0xbd803e:0xf4bf73))
+        if(geo.attributes.normal.getZ(i)<.1)color.multiplyScalar(.62+.27*height/material.height)
         colors.push(color.r,color.g,color.b)
       }
       geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-      const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,roughness:key==='screw'?.42:.83,
-        metalness:key==='screw'?.42:0,transparent:clear,opacity:clear?.42:1,
-        emissive:key===highlight?0x946000:0}))
+      const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,roughness:kind==='screw'?.42:.83,
+        metalness:kind==='screw'?.42:0,transparent:clear,opacity:clear?.42:1,
+        emissive:key===highlight?0x946000:id&&id===state.selected&&kind==='base'?0x392300:0}))
       mesh.position.set(x,y,z)
       mesh.rotation.z=angle*Math.PI/180
       mesh.castShadow=!clear
       mesh.receiveShadow=true
       parent.add(mesh)
-      if(key!=='screw'){
+      if(kind!=='screw'){
         const edge=new T.LineSegments(new T.EdgesGeometry(geo,38),new T.LineBasicMaterial({color:clear?0x286b83:0x583619,transparent:true,opacity:clear?.65:.32}))
         mesh.add(edge)
       }
@@ -199,6 +202,8 @@ export function viewport(host){
         labelLayer.append(node)
         labels.push({node,x,y:y-33})
       })
+    }else if(state.farm){
+      for(const row of state.rows)add(row.source,row)
     }else if(parts){
       const cover=lid||special
       const closures=mode==='explode'||state.closures
@@ -212,6 +217,11 @@ export function viewport(host){
     }
     if(!grid){
       const box=new T.Box3().setFromObject(model)
+      if(state.farm&&!box.isEmpty()){
+        const c=box.getCenter(new T.Vector3())
+        for(const child of model.children){child.position.x-=c.x;child.position.y-=c.y}
+        box.translate(new T.Vector3(-c.x,-c.y,0))
+      }
       size=box.getSize(new T.Vector3())
       center=box.getCenter(new T.Vector3())
       if(box.isEmpty()){size.set(p.width,p.length,p.height);center.set(0,0,p.height/2)}

@@ -47,7 +47,7 @@ export function inventory(p,parts,connection=-1){
 
 // Transforms use print-space millimetres. Parts are detached vertically in the
 // exploded view so each fastener stays aligned with its pilot hole.
-export function assembly(p,parts,{cover=true,spread=0,connection=-1,closures=false}={}){
+export function assembly(p,parts,{cover=true,spread=0,connection=-1,closures=false,connected,bridges}={}){
   const out=[]
   const add=(key,[x,y],z,angle=0,closed=false)=>out.push({key,x,y,z,angle,closed})
   const {height:h}=p
@@ -64,12 +64,12 @@ export function assembly(p,parts,{cover=true,spread=0,connection=-1,closures=fal
     const angle=-port.side*90
     const at=(u,v)=>atPort(p,port,u,v)
     if(p.connector!=='gate'){
-      if(closures&&port.side!==p.ports[connection]?.side)
+      if(closures&&(connected?!connected.has(i):port.side!==p.ports[connection]?.side))
         add(port.male?'cap':'plug',at(0,0),spread,angle+180)
       continue
     }
     add('gate',gateCenter(p,port),p.floor+spread,angle+(port.closed?90:0),!!port.closed)
-    if(i!==connection)continue
+    if(bridges?!bridges.has(i):i!==connection)continue
     for(const x of [-offset,offset]){
       const top=h+p.frame+3*spread
       add('bridge',at(x,p.projection),top-plate,angle)

@@ -64,6 +64,7 @@ export function build(lib,p,extras=false){
   const place=(s,port)=>shift(keep(s.rotate(-90*port.side)),position(p,port))
   const link=(a,b,r)=>keep(C.hull([disk(a,r),disk(b,r)]))
   const parts={},warnings=[]
+  let closures
   function output(key,solid){
     if(solid.status()!=='NoError'||solid.isEmpty()) throw Error('No se pudo generar la pieza. Revisa las dimensiones.')
     const mesh=solid.getMesh()
@@ -221,8 +222,10 @@ export function build(lib,p,extras=false){
     if(!gate){
       const block=shift(rect(2*b+6,d+3),[0,-(d+3)/2])
       const plug=union([shift(rect(2*b+6,3),[0,-1.5]),tongue])
+      const cap=cut(block,socket(g))
+      closures={plug:plug.toPolygons(),cap:cap.toPolygons()}
       output('plug',fill(plug,0,h))
-      output('cap',fill(cut(block,socket(g)),0,h))
+      output('cap',fill(cap,0,h))
       if(extras){
         const tests=[]
         for(const [i,gap] of samples.entries()){
@@ -236,6 +239,6 @@ export function build(lib,p,extras=false){
     // Nominal hardware envelope for inspection only; no printable screw export.
     const screwLength=Math.min(10,h+p.frame-1)
     output('screw',combine([cylinder(0,screwLength,p.hole/2),cylinder(screwLength,screwLength+2.2,(p.hole+3.2)/2)]))
-    return {parts,warnings,polygons:interior.toPolygons()}
+    return {parts,warnings,polygons:interior.toPolygons(),outline:outline.toPolygons(),closures}
   }finally{for(const r of resources.reverse())if(!r.isDeleted())r.delete()}
 }
